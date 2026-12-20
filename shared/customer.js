@@ -310,6 +310,75 @@ function summarize(customers) {
   };
 }
 
+  // ---------- v2.4.2：跟进节奏引擎（意向等级 × 阶段）----------
+  // 取某客户最近一条跟进记录的 at（不是 nextAt）
+  function lastFollowupAt(customer, followups) {
+    const list = (followups || []).filter(function (f) {
+      return f && !f.deleted && f.customerId === (customer && customer.id);
+    });
+    if (!list.length) return null;
+    const ts = list.reduce(function (a, b) { return (a.at || 0) >= (b.at || 0) ? a : b; }, list[0]).at;
+    return ts > 0 ? ts : null;
+  }
+
+  // 距上次跟进的天数；无记录返回 null
+  function followupStaleDays(customer, followups, now) {
+    const last = lastFollowupAt(customer, followups);
+    if (last == null) return null;
+    return Math.max(0, Math.floor(((now || Date.now()) - last) / DAY));
+  }
+
+  // 推荐下次跟进时间 = 锚点(上次跟进/现在) + 意向等级基础间隔 × 阶段系数
+  // 再用停滞阈值兜底，避免长期不跟进时无限顺延；终态返回 null（不再催）
+  function suggestNextFollowupAt(customer, followups, now) {
+    if (!customer || isClosed(customer)) return null;
+    const t = now || Date.now();
+    const level = String(customer.level || 'C').toUpperCase();
+    const base = C.LEVEL_FOLLOWUP_DAYS[level] != null
+      ? C.LEVEL_FOLLOWUP_DAYS[level] : C.LEVEL_FOLLOWUP_DAYS.C;
+    const factor = C.STAGE_FOLLOWUP_FACTOR[customer.stage] != null
+      ? C.STAGE_FOLLOWUP_FACTOR[customer.stage] : 1;
+    if (!factor) return null;
+    const last = lastFollowupAt(customer, followups);
+    const anchor = last != null ? last : t;
+    const intervalDays = Math.max(1, Math.round(base * factor));
+    const capped = Math.min(intervalDays, C.CUSTOMER_STALE_DAYS || 28);
+    return anchor + capped * DAY;
+  }
+
+  // 是否停滞：距上次跟进超过阈值（无记录按创建时间算），等级越热容忍度越低
+  function isStalled(customer, followups, now) {
+    if (!customer || isClosed(customer)) return false;
+    const t = now || Date.now();
+    const last = lastFollowupAt(customer, followups);
+    const anchor = last != null ? last : (customer.createdAt || t);
+    const heat = { A: 0.5, B: 0.75, C: 1, D: 1.5 }[String(customer.level || 'C').toUpperCase()] || 1;
+    return (t - anchor) / DAY > (C.CUSTOMER_STALE_DAYS || 28) * heat;
+  }
+
+  // 今日应联系：推荐时间已到（含逾期）且未成交
+  function dueCustomers(customers, followups, now) {
+    const t = now || Date.now();
+    return (customers || []).filter(function (c) {
+      if (!c || isClosed(c)) return false;
+      const sug = suggestNextFollowupAt(c, followups, t);
+      return sug != null && sug <= t;
+    });
+  }
+
+  // 推荐理由文案，解释「为什么建议这个时间」
+  function followupSuggestionText(customer, followups, now) {
+    if (!customer || isClosed(customer)) return '';
+    const level = String(customer.level || 'C').toUpperCase();
+    const base = C.LEVEL_FOLLOWUP_DAYS[level] != null
+      ? C.LEVEL_FOLLOWUP_DAYS[level] : C.LEVEL_FOLLOWUP_DAYS.C;
+    const factor = C.STAGE_FOLLOWUP_FACTOR[customer.stage] != null
+      ? C.STAGE_FOLLOWUP_FACTOR[customer.stage] : 1;
+    const days = Math.max(1, Math.round(base * factor));
+    return (C.CUSTOMER_LEVEL_LABEL[level] || level) + ' · ' + stageLabel(customer.stage)
+      + '，建议 ' + days + ' 天内跟进';
+  }
+
   return {
     amountSummary: amountSummary,
     addAmount: addAmount,
@@ -329,5 +398,11 @@ function summarize(customers) {
     searchCustomers: searchCustomers,
     followupBuckets: followupBuckets,
     summarizeByOwner: summarizeByOwner,
+    lastFollowupAt: lastFollowupAt,
+    followupStaleDays: followupStaleDays,
+    suggestNextFollowupAt: suggestNextFollowupAt,
+    followupSuggestionText: followupSuggestionText,
+    isStalled: isStalled,
+    dueCustomers: dueCustomers,
   };
 }));

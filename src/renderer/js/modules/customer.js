@@ -47,7 +47,11 @@ window.Modules.customer = (function () {
     const next = CU.nextFollowupAt(c, fus);
     const box = el('div', 'item-meta');
     if (next == null) {
-      box.textContent = '尚未安排下次跟进';
+      // 没有手动安排：给出节奏引擎按「意向等级 × 阶段」算出的推荐时间
+      const sug = CU.suggestNextFollowupAt(c, fus, now);
+      box.textContent = sug != null
+        ? '尚未安排下次跟进 · 建议 ' + Utils.toDateStr(sug) + ' 前跟进'
+        : '尚未安排下次跟进';
       // 用 --warning-text（文字安全色）：--warning 是亮橙，当文字放在白底上
       // 对比度只有 2.05，UI 审计报「看不清」
       box.style.color = 'var(--warning-text)';
@@ -60,6 +64,7 @@ window.Modules.customer = (function () {
     else if (days === 0) text = '今天该跟进';
     else if (days === 1) text = '明天跟进';
     else text = days + ' 天后跟进（' + Utils.toDateStr(next) + '）';
+    if (CU.isStalled(c, fus, now)) text += ' · 已停滞';
     box.textContent = '下次跟进：' + Utils.toDateTimeStr(next) + ' · ' + text;
     if (diff < 0) box.style.color = 'var(--danger)';
     else if (days <= 1) box.style.color = 'var(--warning-text)';
@@ -275,6 +280,12 @@ window.Modules.customer = (function () {
     name.style.fontSize = '15px';
     titleRow.appendChild(name);
     titleRow.appendChild(stageBadge(c.stage));
+    // 意向等级徽标（驱动跟进节奏推荐：A 最热 → D 观察）
+    const lv = String(c.level || 'C').toUpperCase();
+    const lvBadge = el('span', 'badge', lv + ' 类');
+    lvBadge.style.background = C.CUSTOMER_LEVEL_COLOR[lv] || '#8a8f98';
+    lvBadge.style.color = '#fff';
+    titleRow.appendChild(lvBadge);
     left.appendChild(titleRow);
 
     const meta = el('div', 'item-meta');
@@ -552,6 +563,20 @@ window.Modules.customer = (function () {
       });
       body.appendChild(dl);
     }
+    // 意向等级（A/B/C/D）—— 驱动跟进节奏推荐：越热越勤
+    const levelRow = el('div', 'form-row');
+    levelRow.appendChild(el('label', null, '意向等级'));
+    const fLevel = el('select');
+    C.CUSTOMER_LEVELS.forEach(function (lv) {
+      const o = el('option');
+      o.value = lv;
+      o.textContent = C.CUSTOMER_LEVEL_LABEL[lv] || lv;
+      fLevel.appendChild(o);
+    });
+    fLevel.value = (c && c.level) || 'C';
+    levelRow.appendChild(fLevel);
+    body.appendChild(levelRow);
+    body.appendChild(el('div', 'item-meta', '意向等级越高，系统推荐的跟进间隔越短（A 类更勤、D 类更疏）。'));
     const fRemark = field(body, '备注', c ? c.remark : '', 'textarea');
 
     window.Modal.open({
@@ -566,6 +591,7 @@ window.Modules.customer = (function () {
           contact: fContact.value.trim(),
           phone: fPhone.value.trim(),
           owner: fOwner.value.trim(),
+          level: fLevel.value,
           remark: fRemark.value.trim(),
         };
         if (c) Store.updateCustomer(c.id, patch);
@@ -602,12 +628,16 @@ window.Modules.customer = (function () {
     const nextGrid = el('div', 'form-grid');
     const nextDate = el('input'); nextDate.type = 'date';
     const nextTime = el('input'); nextTime.type = 'time';
-    const def = Date.now() + 3 * DAY; // 默认 3 天后
+    const now = Date.now();
+    const suggested = CU.suggestNextFollowupAt(c, Store.get().followups, now);
+    const def = suggested != null ? suggested : now + 3 * DAY; // 节奏推荐；终态回退 3 天
     nextDate.value = Utils.toDateStr(def);
     nextTime.value = Utils.toTimeStr(def);
     nextGrid.appendChild(nextDate);
     nextGrid.appendChild(nextTime);
     body.appendChild(nextGrid);
+    const recHint = CU.followupSuggestionText(c, Store.get().followups, now);
+    if (recHint) body.appendChild(el('div', 'item-meta', '推荐：' + recHint + '（可手动调整）'));
 
     const planRow = el('div', 'form-row');
     planRow.style.marginTop = '10px';

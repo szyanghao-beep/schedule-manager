@@ -261,3 +261,61 @@ test('summarizeByOwner：无人分配时只返回「未分配」一组，不会�
   assert.strictEqual(rows[0].owner, '');
   assert.strictEqual(rows[0].total, 1);
 });
+
+// ---------------- v2.4.2：跟进节奏引擎（意向等级 × 阶段） ----------------
+test('suggestNextFollowupAt：按意向等级 × 阶段计算推荐间隔', function () {
+  const cA = mkCustomer({ id: 'a', stage: 'quote', level: 'A' });
+  const cB = mkCustomer({ id: 'b', stage: 'quote', level: 'B' });
+  const cD = mkCustomer({ id: 'd', stage: 'lead', level: 'D' });
+  const fus = [{ customerId: 'a', at: NOW - DAY, nextAt: NOW + DAY }];
+  // A(3天) × quote(0.6) = 1.8 → 2 天，锚点是上次跟进 at
+  assert.strictEqual(cust.suggestNextFollowupAt(cA, fus, NOW), NOW - DAY + 2 * DAY);
+  // B(7天) × quote(0.6) = 4.2 → 4 天，无跟进记录锚点是 now
+  assert.strictEqual(cust.suggestNextFollowupAt(cB, [], NOW), NOW + 4 * DAY);
+  // D(30天) × lead(1.2) = 36 天 → 被停滞阈值 28 天兜底
+  assert.strictEqual(cust.suggestNextFollowupAt(cD, [], NOW), NOW + 28 * DAY);
+});
+
+test('suggestNextFollowupAt：终态客户不再推荐', function () {
+  assert.strictEqual(cust.suggestNextFollowupAt(mkCustomer({ stage: 'won' }), [], NOW), null);
+  assert.strictEqual(cust.suggestNextFollowupAt(mkCustomer({ stage: 'lost' }), [], NOW), null);
+});
+
+test('followupSuggestionText：给出可读的推荐理由', function () {
+  const t = cust.followupSuggestionText(mkCustomer({ stage: 'negotiate', level: 'A' }), [], NOW);
+  assert.ok(t.indexOf('A 类') >= 0);
+  assert.ok(t.indexOf('合同谈判') >= 0);
+  assert.ok(t.indexOf('1 天内') >= 0, 'A(3) × negotiate(0.4) = 1.2 → 1 天');
+});
+
+test('isStalled：超阈值判停滞，等级越热容忍度越低', function () {
+  const staleA = mkCustomer({ id: 'a', stage: 'needs', level: 'A' });
+  const staleC = mkCustomer({ id: 'c', stage: 'needs', level: 'C' });
+  const fus = [
+    { customerId: 'a', at: NOW - 15 * DAY, nextAt: NOW },
+    { customerId: 'c', at: NOW - 15 * DAY, nextAt: NOW },
+  ];
+  assert.strictEqual(cust.isStalled(staleA, fus, NOW), true, 'A 级 15 天 > 14 天阈值');
+  assert.strictEqual(cust.isStalled(staleC, fus, NOW), false, 'C 级 15 天 < 28 天阈值');
+  assert.strictEqual(cust.isStalled(mkCustomer({ stage: 'won', level: 'A' }), fus, NOW), false, '终态不判停滞');
+});
+
+test('dueCustomers：推荐时间已到的客户进入今日待联系', function () {
+  const cs = [
+    mkCustomer({ id: 'due', stage: 'lead', level: 'C' }),
+    mkCustomer({ id: 'notyet', stage: 'lead', level: 'C' }),
+    mkCustomer({ id: 'done', stage: 'won', level: 'C' }),
+  ];
+  const fus = [
+    { customerId: 'due', at: NOW - 20 * DAY, nextAt: NOW },   // C/lead 需 17 天，已过 20 天 → 该联系
+    { customerId: 'notyet', at: NOW - 5 * DAY, nextAt: NOW }, // 才 5 天 → 不急
+  ];
+  const due = cust.dueCustomers(cs, fus, NOW);
+  assert.deepStrictEqual(due.map(function (c) { return c.id; }), ['due']);
+});
+
+test('followupStaleDays：无记录返回 null，有记录返回整天数', function () {
+  const c = mkCustomer({ id: 'c', stage: 'needs', level: 'B' });
+  assert.strictEqual(cust.followupStaleDays(c, [], NOW), null);
+  assert.strictEqual(cust.followupStaleDays(c, [{ customerId: 'c', at: NOW - 5 * DAY }], NOW), 5);
+});

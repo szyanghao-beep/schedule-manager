@@ -250,12 +250,13 @@ test('客户页 · 记录跟进：保存后生成跟进待办并刷新详情', a
   assert.ok(body, '应弹出「记录跟进」弹窗');
   assert.strictEqual(h.text('#modal-root .modal-title', h.document), '记录跟进');
 
-  // 弹窗结构：跟进方式下拉 / 本次内容 / 下次跟进时间（默认 3 天后）/ 计划
+  // 弹窗结构：跟进方式下拉 / 本次内容 / 下次跟进时间（按 C 类×发现商机节奏推荐）/ 计划
   assert.strictEqual(h.qs('select', body).value, 'phone');
   assert.deepStrictEqual(h.texts('option', h.qs('select', body)).slice(0, 3), ['📞 电话', '💬 微信', '🤝 拜访']);
   const nextInputs = h.qsa('input', body);
   assert.deepStrictEqual(nextInputs.map(function (i) { return i.type; }), ['date', 'time']);
-  assert.deepStrictEqual(nextInputs.map(function (i) { return i.value; }), ['2026-03-13', '14:30']);
+  // 节奏推荐：C(14天) × lead(1.2) = 17 天，锚点上次跟进 3-08 → 3-25
+  assert.deepStrictEqual(nextInputs.map(function (i) { return i.value; }), ['2026-03-25', '14:30']);
 
   const textareas = h.qsa('textarea', body);
   textareas[0].value = '现场确认了预算';
@@ -276,12 +277,12 @@ test('客户页 · 记录跟进：保存后生成跟进待办并刷新详情', a
   assert.strictEqual(todos.length, 1, 'recordFollowup 应自动生成一条待办');
   assert.strictEqual(todos[0].title, '跟进：甲方公司（发现商机）');
   assert.strictEqual(todos[0].priority, 'high');
-  assert.strictEqual(todos[0].deadline, new Date(2026, 2, 13, 14, 30, 0, 0).getTime());
+  assert.strictEqual(todos[0].deadline, new Date(2026, 2, 25, 14, 30, 0, 0).getTime());
   assert.ok(h.toasts().some(function (s) { return s.indexOf('已记录，下次跟进 ') === 0; }), JSON.stringify(h.toasts()));
 
   // 列表刷新：卡片上的下次跟进提示换成新时间
   const metas = h.texts('.item-meta', h.qsa('.card', root)[0]);
-  assert.ok(metas.indexOf('下次跟进：2026-03-13 14:30 · 3 天后跟进（2026-03-13）') >= 0, JSON.stringify(metas));
+  assert.ok(metas.indexOf('下次跟进：2026-03-25 14:30 · 15 天后跟进（2026-03-25）') >= 0, JSON.stringify(metas));
   // 详情里的「关联事项」出现新待办
   h.clickText('button', '详情', h.qsa('.card', root)[0]);
   await flush();

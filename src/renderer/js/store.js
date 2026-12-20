@@ -252,6 +252,7 @@ window.Store = (function () {
     const rec = Object.assign({
       // id 由 touch() 统一兜底补（缺 id 会在同步合并时挤成同一个 key，导致一批客户被清空）
       stage: 'lead',
+      level: 'C', // 意向等级（A/B/C/D），驱动跟进节奏推荐
       contact: '', phone: '', owner: '', remark: '',
       amountHistory: [],
       stageHistory: [{ stage: 'lead', at: now }], // 初始阶段留痕

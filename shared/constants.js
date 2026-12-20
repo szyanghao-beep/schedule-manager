@@ -157,6 +157,24 @@ const CUSTOMER_STAGE_COLOR = {
 const CUSTOMER_ACTIVE_STAGES = ['lead', 'needs', 'demo', 'quote', 'negotiate']; // 推进中
 const CUSTOMER_CLOSED_STAGES = ['won', 'lost'];                               // 终态
 
+// ---- v2.4.2：意向等级 + 跟进节奏引擎 ----
+// 意向等级（A 最热 → D 观察），决定基础跟进间隔
+const CUSTOMER_LEVELS = ['A', 'B', 'C', 'D'];
+const CUSTOMER_LEVEL_LABEL = {
+  A: 'A 类 · 重点', B: 'B 类 · 潜力', C: 'C 类 · 一般', D: 'D 类 · 观察',
+};
+const CUSTOMER_LEVEL_COLOR = {
+  A: '#e05252', B: '#f2a541', C: '#4f8ef7', D: '#8a8f98',
+};
+// 基础跟进间隔（天）：越热越勤
+const LEVEL_FOLLOWUP_DAYS = { A: 3, B: 7, C: 14, D: 30 };
+// 阶段节奏系数：越靠近成交越频繁（终态系数 0，不再催跟进）
+const STAGE_FOLLOWUP_FACTOR = {
+  lead: 1.2, needs: 1, demo: 0.8, quote: 0.6, negotiate: 0.4, won: 0, lost: 0,
+};
+// 停滞阈值（天）：超过这个天数没跟进即预警
+const CUSTOMER_STALE_DAYS = 28;
+
 // 跟进方式
 const FOLLOWUP_METHODS = ['phone', 'wechat', 'visit', 'email', 'demo', 'other'];
 const FOLLOWUP_METHOD_LABEL = {
@@ -210,6 +228,12 @@ module.exports = {
   CUSTOMER_STAGE_COLOR,
   CUSTOMER_ACTIVE_STAGES,
   CUSTOMER_CLOSED_STAGES,
+  CUSTOMER_LEVELS,
+  CUSTOMER_LEVEL_LABEL,
+  CUSTOMER_LEVEL_COLOR,
+  LEVEL_FOLLOWUP_DAYS,
+  STAGE_FOLLOWUP_FACTOR,
+  CUSTOMER_STALE_DAYS,
   FOLLOWUP_METHODS,
   FOLLOWUP_METHOD_LABEL,
   FOLLOWUP_METHOD_ICON,
